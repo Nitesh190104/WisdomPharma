@@ -621,9 +621,7 @@ raw_medicines = [
 ]
 
 def run():
-    print("Clearing old categories and medicines...")
-    Medicine.objects.all().delete()
-    Category.objects.all().delete()
+    print("Ensuring categories and medicines are seeded...")
 
     cat_map = {}
     for m in raw_medicines:
@@ -640,31 +638,36 @@ def run():
             )
             cat_map[c_name] = c
 
+    created_meds = 0
     for med in raw_medicines:
         name = med['name']
         img_name = 'Antiseptic Liquid' if name == 'Antiseptic Liquid 100ml' else name
         quoted = urllib.parse.quote(img_name)
         image_url = f'/images/medicines/{quoted}.avif'
 
-        Medicine.objects.create(
+        _, created = Medicine.objects.get_or_create(
             medicine_name=name,
-            category=cat_map[med['category']],
-            manufacturer=med['manufacturer'],
-            stock=med['stock'],
-            retail_price=med['retail_price'],
-            wholesale_price=med['wholesale_price'],
-            gst_percentage=med['gst'],
-            expiry_date=med['expiry_date'],
-            min_wholesale_qty=med['min_wholesale_qty'],
-            description=med['description'],
-            composition=med['composition'],
-            dosage=med['dosage'],
-            prescription_required=med['prescription_required'],
-            image=image_url,
-            is_active=True
+            defaults={
+                'category': cat_map[med['category']],
+                'manufacturer': med['manufacturer'],
+                'stock': med['stock'],
+                'retail_price': med['retail_price'],
+                'wholesale_price': med['wholesale_price'],
+                'gst_percentage': med['gst'],
+                'expiry_date': med['expiry_date'],
+                'min_wholesale_qty': med['min_wholesale_qty'],
+                'description': med['description'],
+                'composition': med['composition'],
+                'dosage': med['dosage'],
+                'prescription_required': med['prescription_required'],
+                'image': image_url,
+                'is_active': True,
+            },
         )
+        if created:
+            created_meds += 1
 
-    print(f"Successfully seeded {Medicine.objects.count()} medicines across {Category.objects.count()} categories!")
+    print(f"Seed check complete: {created_meds} new medicines added ({Medicine.objects.count()} total across {Category.objects.count()} categories).")
 
     # Users
     admin_email = getattr(settings, 'ADMIN_EMAIL', 'wisdom.admin@wisdompharma.com')

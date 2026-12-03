@@ -84,14 +84,27 @@ TEMPLATES = [
 WSGI_APPLICATION = 'wisdom_pharma.wsgi.application'
 ASGI_APPLICATION = 'wisdom_pharma.asgi.application'
 
-# Database â€” MongoDB via djongo
-# Database - SQLite for local execution & INT253 curriculum
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Database - PostgreSQL via DATABASE_URL (Supabase/Render), with SQLite fallback for local dev
+DATABASE_URL = config('DATABASE_URL', default='').strip()
+if DATABASE_URL:
+    import dj_database_url
+    db_config = dj_database_url.parse(
+        DATABASE_URL,
+        conn_max_age=0 if ':6543' in DATABASE_URL else 60,
+        ssl_require=True,
+    )
+    if ':6543' in DATABASE_URL:
+        # Supabase PgBouncer transaction pooler (port 6543) does not support prepared statements
+        db_config['DISABLE_SERVER_SIDE_CURSORS'] = True
+        db_config.setdefault('OPTIONS', {})['prepare_threshold'] = None
+    DATABASES = {'default': db_config}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
     }
-}
 
 # Custom user model
 AUTH_USER_MODEL = 'authentication.User'
