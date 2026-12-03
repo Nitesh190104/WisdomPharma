@@ -623,51 +623,58 @@ raw_medicines = [
 def run():
     print("Ensuring categories and medicines are seeded...")
 
-    cat_map = {}
+    cat_map = {c.name: c for c in Category.objects.all()}
+    missing_cats = []
     for m in raw_medicines:
         c_name = m['category']
         if c_name not in cat_map:
             slug = re.sub(r'[^a-zA-Z0-9]+', '-', c_name).strip('-').lower()
-            c, _ = Category.objects.get_or_create(
+            c = Category(
                 name=c_name,
-                defaults={
-                    'slug': slug,
-                    'description': f'Pharmaceutical products in {c_name} segment.',
-                    'is_active': True,
-                }
+                slug=slug,
+                description=f'Pharmaceutical products in {c_name} segment.',
+                is_active=True,
             )
             cat_map[c_name] = c
+            missing_cats.append(c)
+    if missing_cats:
+        Category.objects.bulk_create(missing_cats)
+        cat_map = {c.name: c for c in Category.objects.all()}
 
-    created_meds = 0
+    existing_med_names = set(Medicine.objects.values_list('medicine_name', flat=True))
+    missing_meds = []
     for med in raw_medicines:
         name = med['name']
+        if name in existing_med_names:
+            continue
+        existing_med_names.add(name)
         img_name = 'Antiseptic Liquid' if name == 'Antiseptic Liquid 100ml' else name
         quoted = urllib.parse.quote(img_name)
         image_url = f'/images/medicines/{quoted}.avif'
 
-        _, created = Medicine.objects.get_or_create(
-            medicine_name=name,
-            defaults={
-                'category': cat_map[med['category']],
-                'manufacturer': med['manufacturer'],
-                'stock': med['stock'],
-                'retail_price': med['retail_price'],
-                'wholesale_price': med['wholesale_price'],
-                'gst_percentage': med['gst'],
-                'expiry_date': med['expiry_date'],
-                'min_wholesale_qty': med['min_wholesale_qty'],
-                'description': med['description'],
-                'composition': med['composition'],
-                'dosage': med['dosage'],
-                'prescription_required': med['prescription_required'],
-                'image': image_url,
-                'is_active': True,
-            },
+        missing_meds.append(
+            Medicine(
+                medicine_name=name,
+                category=cat_map[med['category']],
+                manufacturer=med['manufacturer'],
+                stock=med['stock'],
+                retail_price=med['retail_price'],
+                wholesale_price=med['wholesale_price'],
+                gst_percentage=med['gst'],
+                expiry_date=med['expiry_date'],
+                min_wholesale_qty=med['min_wholesale_qty'],
+                description=med['description'],
+                composition=med['composition'],
+                dosage=med['dosage'],
+                prescription_required=med['prescription_required'],
+                image=image_url,
+                is_active=True,
+            )
         )
-        if created:
-            created_meds += 1
+    if missing_meds:
+        Medicine.objects.bulk_create(missing_meds)
 
-    print(f"Seed check complete: {created_meds} new medicines added ({Medicine.objects.count()} total across {Category.objects.count()} categories).")
+    print(f"Seed check complete: {len(missing_meds)} new medicines added ({Medicine.objects.count()} total across {Category.objects.count()} categories).")
 
     # Users
     admin_email = getattr(settings, 'ADMIN_EMAIL', 'wisdom.admin@wisdompharma.com')
