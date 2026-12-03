@@ -185,8 +185,18 @@ SIMPLE_JWT = {
     'TOKEN_TYPE_CLAIM': 'token_type',
 }
 
-# Email configuration
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+# Email configuration (uses Brevo HTTP API automatically when BREVO_API_KEY is set)
+BREVO_API_KEY = config('BREVO_API_KEY', default='')
+BREVO_SENDER_NAME = config('BREVO_SENDER_NAME', default='Wisdom Pharma')
+EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', default=15, cast=int)
+EMAIL_BACKEND = config(
+    'EMAIL_BACKEND',
+    default=(
+        'wisdom_pharma.email_backends.BrevoEmailBackend'
+        if BREVO_API_KEY
+        else 'django.core.mail.backends.smtp.EmailBackend'
+    ),
+)
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = True

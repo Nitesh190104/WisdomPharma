@@ -21,8 +21,8 @@ from .models import User, Business, Otp
 logger = logging.getLogger(__name__)
 
 
-def _send_email_async(subject, message, recipient_list):
-    """Send email in a background daemon thread with short timeout so HTTP worker never hangs."""
+def _send_email_async(subject, message, recipient_list, html_message=None):
+    """Send email in a background daemon thread so non-critical HTTP requests never hang."""
     def _task():
         try:
             send_mail(
@@ -30,10 +30,11 @@ def _send_email_async(subject, message, recipient_list):
                 message=message,
                 from_email=settings.DEFAULT_FROM_EMAIL,
                 recipient_list=recipient_list,
-                fail_silently=True,
+                html_message=html_message,
+                fail_silently=False,
             )
         except Exception as e:
-            logger.warning("Async email send failed: %s", e)
+            logger.error("Async email send failed: %s", e)
 
     thread = threading.Thread(target=_task, daemon=True)
     thread.start()
@@ -94,8 +95,11 @@ class TestEmailView(APIView):
         target = request.query_params.get('to', settings.DEFAULT_FROM_EMAIL)
         host_user = settings.EMAIL_HOST_USER or ''
         masked_user = (host_user[:3] + '***' + host_user[host_user.find('@'):]) if '@' in host_user else ('SET' if host_user else 'EMPTY')
-        
+        is_smtp = 'smtp' in (settings.EMAIL_BACKEND or '').lower()
+
         info = {
+            'email_backend': settings.EMAIL_BACKEND,
+            'brevo_configured': bool(getattr(settings, 'BREVO_API_KEY', '')),
             'email_host': settings.EMAIL_HOST,
             'email_port': settings.EMAIL_PORT,
             'email_host_user': masked_user,
@@ -103,18 +107,19 @@ class TestEmailView(APIView):
             'default_from': settings.DEFAULT_FROM_EMAIL,
             'target': target,
         }
-        
-        try:
-            import socket
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(5)
-            connect_res = sock.connect_ex((settings.EMAIL_HOST, settings.EMAIL_PORT))
-            sock.close()
-            info['smtp_port_reachable'] = (connect_res == 0)
-            info['socket_code'] = connect_res
-        except Exception as sock_err:
-            info['smtp_port_reachable'] = False
-            info['socket_error'] = str(sock_err)
+
+        if is_smtp:
+            try:
+                import socket
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(5)
+                connect_res = sock.connect_ex((settings.EMAIL_HOST, settings.EMAIL_PORT))
+                sock.close()
+                info['smtp_port_reachable'] = (connect_res == 0)
+                info['socket_code'] = connect_res
+            except Exception as sock_err:
+                info['smtp_port_reachable'] = False
+                info['socket_error'] = str(sock_err)
 
         try:
             res = send_mail(
@@ -161,11 +166,47 @@ class SendOtpView(APIView):
             }
         )
 
-        _send_email_async(
-            subject='Your OTP for Wisdom Pharma',
-            message=f'Your OTP is: {otp_code}\nIt expires in 10 minutes.',
-            recipient_list=[email],
+        subject = 'Your OTP for Wisdom Pharma'
+        message = f'Your Wisdom Pharma verification code is: {otp_code}\nThis code expires in 10 minutes.'
+        html_message = (
+            '<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;'
+            'border:1px solid #e2e8f0;border-radius:12px;">'
+            '<h2 style="color:#0f766e;margin-top:0;">Wisdom Pharma Email Verification</h2>'
+            '<p style="color:#334155;">Use the verification code below to complete your registration:</p>'
+            f'<div style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#0f172a;'
+            f'background:#f1f5f9;padding:14px 20px;border-radius:8px;text-align:center;margin:20px 0;">{otp_code}</div>'
+            '<p style="color:#64748b;font-size:13px;">This code expires in 10 minutes. '
+            'If you did not request this, you can safely ignore this email.</p>'
+            '</div>'
         )
+
+        # HTTP API backends (e.g. Brevo) respond in ~300ms, so send synchronously to surface real delivery errors.
+        if 'smtp' not in (settings.EMAIL_BACKEND or '').lower():
+            try:
+                send_mail(
+                    subject=subject,
+                    message=message,
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[email],
+                    html_message=html_message,
+                    fail_silently=False,
+                )
+            except Exception as exc:
+                logger.error("OTP email delivery failed for %s: %s", email, exc)
+                return Response(
+                    {
+                        'success': False,
+                        'message': 'Failed to send verification code. Please try again later.',
+                    },
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+        else:
+            _send_email_async(
+                subject=subject,
+                message=message,
+                recipient_list=[email],
+                html_message=html_message,
+            )
 
         return Response({
             'success': True,
