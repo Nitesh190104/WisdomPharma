@@ -62,7 +62,7 @@ def order_list_or_create(request):
 
     elif request.method == 'POST':
         # Create order from user's cart
-        cart_data = _get_cart_data(request.user)
+        cart_data = _get_cart_data(request.user, request=request)
         items = cart_data.get('items', [])
         if not items:
             return Response({

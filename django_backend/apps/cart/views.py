@@ -8,7 +8,7 @@ from .models import Cart, CartItem
 from apps.medicines.models import Medicine
 
 
-def _get_cart_data(user):
+def _get_cart_data(user, request=None):
     cart, _ = Cart.objects.get_or_create(user=user)
     price_type = 'wholesale' if getattr(user, 'role', '') == 'store' else 'retail'
 
@@ -30,8 +30,12 @@ def _get_cart_data(user):
         item_total = item_subtotal + gst_amount
 
         img = med.image or ''
-        if '/images/medicines/' in img and request:
-            img = request.build_absolute_uri(f"/images/medicines/{img.split('/images/medicines/')[-1]}")
+        if '/images/medicines/' in img:
+            filename = img.split('/images/medicines/')[-1]
+            if request:
+                img = request.build_absolute_uri(f"/images/medicines/{filename}")
+            else:
+                img = f"/images/medicines/{filename}"
 
         items_list.append({
             'medicine_id': med.id,
@@ -65,7 +69,7 @@ def _get_cart_data(user):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def cart_detail(request):
-    data = _get_cart_data(request.user)
+    data = _get_cart_data(request.user, request=request)
     return Response({'success': True, 'data': data})
 
 
@@ -101,7 +105,7 @@ def cart_add(request):
         item = CartItem.objects.create(medicine=medicine, quantity=quantity)
         cart.items.add(item)
 
-    data = _get_cart_data(request.user)
+    data = _get_cart_data(request.user, request=request)
     return Response({
         'success': True,
         'message': 'Item added to cart.',
@@ -129,7 +133,7 @@ def cart_update_item(request):
     if quantity <= 0:
         cart.items.remove(item)
         item.delete()
-        data = _get_cart_data(request.user)
+        data = _get_cart_data(request.user, request=request)
         return Response({'success': True, 'message': 'Item removed from cart.', 'data': data})
 
     if quantity > item.medicine.stock:
@@ -138,7 +142,7 @@ def cart_update_item(request):
     item.quantity = quantity
     item.save()
 
-    data = _get_cart_data(request.user)
+    data = _get_cart_data(request.user, request=request)
     return Response({'success': True, 'message': 'Cart updated.', 'data': data})
 
 
@@ -150,7 +154,7 @@ def cart_remove_item(request, medicine_id):
     if item:
         cart.items.remove(item)
         item.delete()
-    data = _get_cart_data(request.user)
+    data = _get_cart_data(request.user, request=request)
     return Response({'success': True, 'message': 'Item removed from cart.', 'data': data})
 
 
